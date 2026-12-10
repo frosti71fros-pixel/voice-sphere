@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Голосовой помощник B2O</title>
+<style>
+:root{--bg:#06030D;--ink:#fff;--ink2:#D5C7F5;--ink3:#9C8CC9;--line:rgba(255,255,255,.14)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+body{display:flex;align-items:center;justify-content:center;padding:16px;background:radial-gradient(90% 70% at 85% 10%,rgba(119,0,255,.45),rgba(119,0,255,0) 60%),radial-gradient(70% 60% at 10% 100%,rgba(255,79,18,.18),rgba(255,79,18,0) 60%),var(--bg)}
+.box{width:min(420px,100%);padding:34px 30px 30px;border-radius:24px;background:rgba(255,255,255,.04);border:1px solid var(--line);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);text-align:center}
+.rings{position:relative;width:96px;height:96px;margin:0 auto 22px}
+.rings i{position:absolute;inset:0;border-radius:50%;border:2px solid transparent;border-top-color:#4fa8ff;border-right-color:rgba(79,168,255,.35);animation:spin 3s linear infinite}
+.rings i:nth-child(2){inset:13px;border-top-color:#8c38ff;border-right-color:rgba(140,56,255,.35);animation-duration:4s;animation-direction:reverse}
+.rings i:nth-child(3){inset:26px;border-top-color:#ff6a1a;border-right-color:rgba(255,106,26,.35);animation-duration:2.4s}
+.busy .rings i{animation-duration:1s}
+@keyframes spin{to{transform:rotate(360deg)}}
+h1{margin:0 0 6px;font-size:24px;font-weight:800;letter-spacing:-.01em}
+p.sub{margin:0 0 24px;font-size:14px;color:var(--ink3)}
+.who{display:flex;gap:4px;padding:4px;margin-bottom:12px;border-radius:999px;background:rgba(255,255,255,.06);border:1px solid var(--line)}
+.who button{all:unset;flex:1;cursor:pointer;padding:11px 10px;border-radius:999px;font-size:15px;font-weight:600;color:var(--ink3);transition:background .2s,color .2s}
+.who button.on{color:#fff;background:linear-gradient(135deg,#7700ff,#a04bff)}
+.who button.on[data-who=OXYGEN]{background:linear-gradient(135deg,#ff4f12,#ff7a3d)}
+.who button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+input{width:100%;font:16px/1.4 inherit;font-family:inherit;color:#fff;background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:14px;padding:13px 14px;text-align:center;letter-spacing:.08em}
+input:focus{outline:2px solid #4fa8ff;outline-offset:0}
+button.go{all:unset;display:block;width:100%;box-sizing:border-box;margin-top:12px;padding:14px;border-radius:999px;cursor:pointer;font-weight:700;font-size:16px;background:linear-gradient(135deg,#ff4f12,#ff7a3d);box-shadow:0 10px 30px rgba(255,79,18,.3)}
+button.go:disabled{opacity:.6;cursor:default}
+button.go:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.err{min-height:20px;margin:12px 0 0;font-size:14px;color:#ff8a66}
+.bar{height:4px;margin-top:16px;border-radius:2px;background:rgba(255,255,255,.08);overflow:hidden;opacity:0;transition:opacity .3s}
+.bar i{display:block;height:100%;width:0;background:linear-gradient(90deg,#4fa8ff,#8c38ff,#ff6a1a);transition:width .2s}
+.busy .bar{opacity:1}
+.st{margin-top:8px;font-size:12px;color:var(--ink3);min-height:16px}
+</style>
+</head>
+<body>
+<form class="box" id="f" autocomplete="off">
+  <div class="rings" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h1>Голосовой помощник B2O</h1>
+  <p class="sub">Выберите, кто вы, и введите пароль</p>
+  <div class="who" role="radiogroup" aria-label="Кто заходит">
+    <button type="button" role="radio" data-who="Ростелеком">Ростелеком</button>
+    <button type="button" role="radio" data-who="OXYGEN">OXYGEN</button>
+  </div>
+  <input id="pw" type="password" placeholder="Пароль" aria-label="Пароль" autofocus required>
+  <button class="go" id="go" type="submit">Войти</button>
+  <p class="err" id="err" role="alert"></p>
+  <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+  <div class="st" id="st"></div>
+</form>
+<script>
+(function () {
+  const ITER = 600000, $ = id => document.getElementById(id);
+  let who = 'Ростелеком'; try { who = localStorage.getItem('b2o_role_last') || who; } catch (e) {}
+  const setWho = w => { who = w; document.querySelectorAll('.who button').forEach(b => { const on = b.dataset.who === w; b.classList.toggle('on', on); b.setAttribute('aria-checked', on); }); };
+  document.querySelectorAll('.who button').forEach(b => b.addEventListener('click', () => setWho(b.dataset.who)));
+  setWho(who === 'OXYGEN' ? 'OXYGEN' : 'Ростелеком');
+  let data = null;
+  async function download() {
+    if (data) return data;
+    const r = await fetch('deck.bin', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('net');
+    const total = +r.headers.get('content-length') || 0, rd = r.body.getReader(), parts = []; let got = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length; if (total) $('prog').style.width = Math.round(got / total * 80) + '%'; $('st').textContent = 'Загрузка: ' + (got / 1048576).toFixed(0) + (total ? ' из ' + (total / 1048576).toFixed(0) : '') + ' МБ'; }
+    data = new Uint8Array(got); let o = 0; for (const p of parts) { data.set(p, o); o += p.length; }
+    return data;
+  }
+  $('f').addEventListener('submit', async e => {
+    e.preventDefault();
+    const pw = $('pw').value; if (!pw) return;
+    $('err').textContent = ''; $('go').disabled = true; document.body.classList.add('busy');
+    try {
+      const buf = await download();
+      $('st').textContent = 'Проверяем пароль…'; $('prog').style.width = '85%';
+      const salt = buf.slice(0, 16), iv = buf.slice(16, 28), ct = buf.slice(28);
+      const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw), 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+      let plain;
+      try { plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ct); }
+      catch (x) { $('err').textContent = 'Неверный пароль'; $('st').textContent = ''; $('prog').style.width = '0'; $('go').disabled = false; document.body.classList.remove('busy'); $('pw').select(); return; }
+      $('st').textContent = 'Открываем презентацию…'; $('prog').style.width = '95%';
+      const html = await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+      try { sessionStorage.setItem('b2o_role', who); localStorage.setItem('b2o_role_last', who); } catch (x) {}
+      document.open(); document.write(html); document.close();
+    } catch (x) {
+      $('err').textContent = 'Не удалось загрузить. Проверьте интернет и попробуйте ещё раз.'; $('st').textContent = '';
+      $('go').disabled = false; document.body.classList.remove('busy');
+    }
+  });
+})();
+</script>
+</body>
+</html>
